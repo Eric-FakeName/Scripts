@@ -6,6 +6,7 @@ document.addEventListener('mousemove', e => {
   star.style.top = e.clientY + 'px';
   star.style.pointerEvents = 'none';
   star.style.fontSize = '20px';
+  star.style.zIndex = '100';
   document.body.appendChild(star);
   setTimeout(() => star.remove(), 500);
 });
