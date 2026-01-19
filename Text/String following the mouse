@@ -10,3 +10,19 @@ document.addEventListener('mousemove', e => {
   document.body.appendChild(star);
   setTimeout(() => star.remove(), 500);
 });
+
+
+
+// if it's invisible, add this after the code : 
+const overlay = document.createElement('div');
+overlay.style.position = 'fixed';
+overlay.style.top = '0';
+overlay.style.left = '0';
+overlay.style.width = '100vw';
+overlay.style.height = '100vh';
+overlay.style.pointerEvents = 'none';
+overlay.style.zIndex = '2147483647'; // max int 32 bits
+overlay.style.isolation = 'isolate'; // très important
+document.documentElement.appendChild(overlay);
+overlay.appendChild(star);
+  setTimeout(() => star.remove(), 500);
