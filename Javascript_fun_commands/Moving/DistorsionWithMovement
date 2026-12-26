@@ -1,0 +1,76 @@
+(() => {
+    if (window.stopDistortion) window.stopDistortion();
+
+    let intensity = 30;
+    let speed = 2;
+    let active = true;
+    let angle = 0;
+
+    const style = document.createElement("style");
+    style.id = "page-distortion";
+    style.textContent = `
+        html {
+            overflow-x: hidden !important;
+        }
+
+        body {
+            transform-origin: center center;
+            will-change: transform, filter;
+        }
+    `;
+
+    document.head.appendChild(style);
+
+    function animate() {
+        if (!active) return;
+
+        angle += speed;
+
+        const wave = Math.sin(angle) * intensity;
+        const wave2 = Math.cos(angle * 0.7) * intensity;
+
+        document.body.style.transform = `
+            perspective(900px)
+            rotateX(${wave * 0.08}deg)
+            rotateY(${wave2 * 0.08}deg)
+            skewY(${wave * 0.04}deg)
+            scaleX(${1 + Math.sin(angle * 0.5) * intensity / 1000})
+            scaleY(${1 + Math.cos(angle * 0.8) * intensity / 1000})
+        `;
+
+        document.body.style.filter = `
+            blur(${Math.abs(wave) / 100}px)
+            hue-rotate(${angle * 3}deg)
+        `;
+
+        window._distortionFrame = requestAnimationFrame(animate);
+    }
+
+    window.setDistortion = (value) => {
+        intensity = Math.max(0, Math.min(150, Number(value) || 0));
+        console.log("Distorsion :", intensity);
+    };
+
+    window.setDistortionSpeed = (value) => {
+        speed = Math.max(0.1, Number(value) || 0.1);
+    };
+
+    window.stopDistortion = () => {
+        active = false;
+        cancelAnimationFrame(window._distortionFrame);
+
+        document.body.style.transform = "";
+        document.body.style.filter = "";
+
+        style.remove();
+
+        console.log("Distorsion arrêtée !");
+    };
+
+    animate();
+
+    console.log("DISTORSION ACTIVÉE !");
+    console.log("setDistortion(80) : intensité");
+    console.log("setDistortionSpeed(5) : vitesse");
+    console.log("stopDistortion() : arrêter");
+})();
