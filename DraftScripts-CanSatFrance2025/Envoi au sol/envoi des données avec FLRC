@@ -1,0 +1,312 @@
+#include "main.h"
+#include <string.h>
+#include <stdio.h>
+#include <RadioLib.h>
+
+// Radio pins 
+// PROBLEME IMPORTANT A REGLER : vérifier la compatibilité générale STM32 HAL, si RadioLib pour STM32 reconnaît les #define PDx/PCx/PGx
+#define LORA_CS     PD0
+#define LORA_BUSY   PD1
+#define LORA_DIO1   PD2
+#define LORA_RST    PD3
+
+#define LORA_SCK PG9 
+#define LORA_MISO PC11
+#define LORA_MOSI PC12
+
+// Timing
+#define CYCLE_TIME_MS        500
+#define TX_SPACING_MS        100
+#define TX_WINDOW_MS         300
+#define TX_TIMEOUT_MS        120
+
+#define MAX_PACKET_SIZE 255
+
+extern SPI_HandleTypeDef hspi3; // C'est le lien avec le code généré par CubeMX
+// Radio instance, on crée le pont entre RadioLib et le SPI3 HAL
+STM32hal* hal = new STM32hal(&hspi3);
+// regroupement, pont SPI et les pins de contrôle
+Module* mod = new Module(hal, LORA_CS, LORA_DIO1, LORA_RST, LORA_BUSY);
+// objet radio final à partir de ce module
+SX1280 radio(mod);
+
+// Flags
+volatile bool txDoneFlag = false;
+
+// Timing
+uint32_t lastCycleTime = 0;
+
+// Buffer
+char txBuffer[512];
+
+// Packet counter
+uint32_t packetCounter = 0;
+
+// Telemetry structure
+typedef struct {
+  float GPSlatitude;
+  float GPSlongitude;
+  float GPSheight;
+  float pressure;
+  float temperature;
+
+  float accelerationISM330DHCX_X;
+  float accelerationISM330DHCX_Y;
+  float accelerationISM330DHCX_Z;
+
+  float gyroscopeISM330DHCX_X;
+  float gyroscopeISM330DHCX_Y;
+  float gyroscopeISM330DHCX_Z;
+
+  float magnetometre_angles;
+} TelemetryDataAir;
+
+TelemetryDataAir telemetryAir;
+
+// Radio interrupt là
+void onDio1Rise(void) {
+  txDoneFlag = true;
+}
+
+
+// BUSY check mtn
+bool waitWhileBusy(void) {
+    if (HAL_GPIO_ReadPin(GPIOD, GPIO_PIN_1) == GPIO_PIN_RESET) {
+        return true;
+    }
+
+    uint32_t start = HAL_GetTick();
+
+    while (HAL_GPIO_ReadPin(GPIOD, GPIO_PIN_1) == GPIO_PIN_SET) {
+
+        if ((HAL_GetTick() - start) > TX_TIMEOUT_MS) {
+
+            printf("BUSY bloqué, RESET radio...\n");
+            HAL_GPIO_WritePin(GPIOD, GPIO_PIN_3, GPIO_PIN_RESET); // reset
+            HAL_Delay(10);
+            HAL_GPIO_WritePin(GPIOD, GPIO_PIN_3, GPIO_PIN_SET);
+            HAL_Delay(10);
+
+            radio.begin(); // re-init
+
+            return false;
+        }
+
+        HAL_Delay(1);
+    }
+
+    return true;
+}
+
+
+/*
+// CRC à enlever car pas utilisé et on fait déjà radio.setCRC(true) plus tard
+uint16_t computeCRC16(const uint8_t* data, size_t length) {
+  uint16_t crc = 0xFFFF;
+  for (size_t i = 0; i < length; i++) {
+    crc ^= ((uint16_t)data[i] << 8);
+    for (uint8_t j = 0; j < 8; j++) {
+      if (crc & 0x8000) {
+        crc = (crc << 1) ^ 0x1021;
+      } else {
+        crc <<= 1;
+      }
+    }
+  }
+  return crc;
+}
+*/
+
+
+// Radio TX
+bool sendPacket(const char* msg) {
+    // if(!waitWhileBusy()) return false; pas besoin car RadioLib gère le signal BUSY tout seul ? 
+
+    txDoneFlag = false;
+    size_t len = strlen(msg);
+
+    if(len > MAX_PACKET_SIZE) {
+        printf("Error : packet too large (%d bytes)\n", (int)len);
+        return false;
+    }
+
+int state = radio.startTransmit((uint8_t*)msg, len);
+    if (state != RADIOLIB_ERR_NONE) {
+        printf("Erreur radio startTransmit: %d\n", state);
+        return false;
+    }
+
+    uint32_t start = HAL_GetTick();
+    while (!txDoneFlag) {
+        if ((HAL_GetTick() - start) > TX_TIMEOUT_MS) {
+            radio.sleep(); // un reset soft du module (note pour moi), est ce que standby() serit mieux ou pas ?
+            HAL_Delay(5);
+            return false;
+        }
+        // __NOP();  petite pause CPU, à revoir si c mieux 
+    }
+
+    if(!waitWhileBusy()) return false;
+    return true;
+}
+
+
+bool sendPacketWithRetry(const char* msg) {
+    for (int i = 0; i < 3; i++) {
+
+        if (waitWhileBusy()) {
+            if (sendPacket(msg)) {
+                return true;
+            }
+        }
+
+        radio.standby();
+        HAL_Delay(5);
+    }
+
+    return false;
+}
+
+
+// Telemetry
+void buildTelemetry(void) {
+  telemetryAir.GPSlatitude = 48.8566;
+  telemetryAir.GPSlongitude = 2.3522;
+  telemetryAir.GPSheight = 120.5;
+  telemetryAir.pressure = 1013.25;
+  telemetryAir.temperature = 25.6;
+
+  telemetryAir.accelerationISM330DHCX_X = 0.1;
+  telemetryAir.accelerationISM330DHCX_Y = 0.2;
+  telemetryAir.accelerationISM330DHCX_Z = 0.3;
+
+  telemetryAir.gyroscopeISM330DHCX_X = 1.1;
+  telemetryAir.gyroscopeISM330DHCX_Y = 1.2;
+  telemetryAir.gyroscopeISM330DHCX_Z = 1.3;
+
+  telemetryAir.magnetometre_angles = 45.0;
+}
+
+// Packet build dcp
+void buildPacket(char* buffer, size_t size) {
+  packetCounter++;
+
+  char payload[400];
+  snprintf(payload, sizeof(payload),
+           "%lu,%.6f,%.6f,%.2f,%.2f,%.2f,"
+           "%.2f,%.2f,%.2f,"
+           "%.2f,%.2f,%.2f,"
+           "%.2f",
+           packetCounter,
+           telemetryAir.GPSlatitude,
+           telemetryAir.GPSlongitude,
+           telemetryAir.GPSheight,
+           telemetryAir.pressure,
+           telemetryAir.temperature,
+           telemetryAir.accelerationISM330DHCX_X,
+           telemetryAir.accelerationISM330DHCX_Y,
+           telemetryAir.accelerationISM330DHCX_Z,
+           telemetryAir.gyroscopeISM330DHCX_X,
+           telemetryAir.gyroscopeISM330DHCX_Y,
+           telemetryAir.gyroscopeISM330DHCX_Z,
+           telemetryAir.magnetometre_angles);
+
+  if (strlen(payload) > MAX_PACKET_SIZE - 20) {
+        printf("Error: payload trop grand (%d)\n", (int)strlen(payload));
+        return;
+  }
+
+  snprintf(buffer, size,
+         "DATA.txt:%s\n",
+         payload);
+
+}
+
+// TX cycle
+void transmitCycle(void) {
+    uint32_t cycleStart = HAL_GetTick();
+    // Acquisition + build une seule fois
+    buildTelemetry();
+    buildPacket(txBuffer, sizeof(txBuffer));
+
+    // envoi à des timing précis
+    for (int i = 0; i < 3; i++) {
+        // Attendre le bon moment (0 ms, 100 ms, 200 ms)
+        while ((HAL_GetTick() - cycleStart) < (i * TX_SPACING_MS)) {
+            HAL_Delay(1);
+        }
+
+        printf("Tentative TX %d...\n", i + 1);
+        bool success = sendPacketWithRetry(txBuffer); // envoi 
+
+        // Option debug / robustesse
+        if (!success) {
+            printf("TX %d failed (timeout ou BUSY) \n", i + 1);
+            
+        }
+    }
+
+    radio.sleep()
+    // silence jusqu'à 500 ms
+    while ((HAL_GetTick() - cycleStart) < CYCLE_TIME_MS) {
+        HAL_Delay(1);
+    }
+}
+
+// Setup
+void setup(void) {
+  HAL_Delay(2000);
+
+  HAL_GPIO_WritePin(GPIOD, GPIO_PIN_3, GPIO_PIN_RESET);
+  HAL_Delay(10);
+  HAL_GPIO_WritePin(GPIOD, GPIO_PIN_3, GPIO_PIN_SET);
+  HAL_Delay(10);
+
+  int state = radio.begin();
+  if (state != RADIOLIB_ERR_NONE) {
+    printf("Echec liaison SPI3 / SX1280 ! Code: %d\n", state);
+    while (1); // on bloque ici si le SPI ne repond pas 
+  }
+
+  radio.setDio1Action(onDio1Rise);
+
+  // config FLRC
+  radio.setPacketType(RADIOLIB_SX128X_PACKET_TYPE_FLRC);
+
+  radio.setFrequency(2400.0);
+
+  // Bitrate FLRC (ex: 1.3 Mbps)
+  radio.setBitRate(1300.0);
+
+  // Pulse shaping (BT)
+  radio.setPulseShape(RADIOLIB_SX128X_FLRC_BT_1_0);
+
+  // Bandwidth
+  radio.setBandwidth(1.2);
+
+  // Coding rate
+  radio.setCodingRate(RADIOLIB_SX128X_FLRC_CR_1_2);
+
+  // Preamble length
+  radio.setPreambleLength(16);
+
+  // Sync word (obligatoire en FLRC)
+  uint8_t syncWord[] = {0x12, 0xAD, 0x10, 0x1B};
+  radio.setSyncWord(syncWord, 4);
+
+  // CRC + whitening (important pour robustesse)
+  radio.setCRC(true);
+  radio.setWhitening(true);
+
+  radio.setOutputPower(10);
+
+    if (!waitWhileBusy()) {
+        printf("Erreur: Radio bloquée après config\n");
+    }
+    printf("Radio prête, lancement du cycle CanSat.\n");
+}
+
+// Loop
+void loop(void) {
+    transmitCycle();
+}

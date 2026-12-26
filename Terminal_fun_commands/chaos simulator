@@ -1,0 +1,12 @@
+#write "python3" in the first line before pasting the code"
+import time, random
+
+chars = "0123456789abcdef"
+
+while True:
+    # hex simulator 
+    line = ''.join(random.choice(chars) for _ in range(120))
+    memory = ''.join(hex(random.randint(0, 255))[2:].zfill(2) for _ in range(40))
+    output = f"{line}  ::  {memory}"
+    print(output)
+    time.sleep(0.02)

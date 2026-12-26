@@ -1,0 +1,230 @@
+#include "main.h"
+#include <string.h>
+#include <stdio.h>
+#include <RadioLib.h>
+
+// Radio pins
+#define LORA_CS     PD0
+#define LORA_BUSY   PD1
+#define LORA_DIO1   PD2
+#define LORA_RST    PD3
+
+// important : vérifier la compatibilité générale STM32 HAL, si RadioLib pour STM32 reconnaît les #define PDx/PCx/PGx. normalement oui. 
+#define LORA_SCK PG9 
+#define LORA_MISO PC11 #
+define LORA_MOSI PC12
+
+// Timing
+#define CYCLE_TIME_MS        500
+#define TX_SPACING_MS        100
+#define TX_WINDOW_MS         300
+#define TX_TIMEOUT_MS        80
+
+// Radio instance
+SX1281 radio(LORA_CS, LORA_DIO1, LORA_RST, LORA_BUSY);
+
+// Flags
+volatile bool txDoneFlag = false;
+
+// Timing
+uint32_t lastCycleTime = 0;
+
+// Buffer
+char txBuffer[512];
+
+// Packet counter
+uint32_t packetCounter = 0;
+
+// Telemetry structure
+typedef struct {
+  float GPSlatitude;
+  float GPSlongitude;
+  float GPSheight;
+  float pressure;
+  float temperature;
+
+  float accelerationISM330DHCX_X;
+  float accelerationISM330DHCX_Y;
+  float accelerationISM330DHCX_Z;
+
+  float gyroscopeISM330DHCX_X;
+  float gyroscopeISM330DHCX_Y;
+  float gyroscopeISM330DHCX_Z;
+
+  float magnetometre_angles;
+} TelemetryDataAir;
+
+TelemetryDataAir telemetryAir;
+
+// Radio interrupt
+void onDio1Rise(void) {
+  txDoneFlag = true;
+}
+
+// Radio dcp
+bool waitWhileBusy(void) {
+    // Lire le pin BUSY au début
+    GPIO_PinState busyState = HAL_GPIO_ReadPin(GPIOD, GPIO_PIN_1);
+    if (busyState == GPIO_PIN_RESET) {
+        // La radio est libre immédiatement
+        return true;
+    }
+
+    uint32_t start = HAL_GetTick();
+    while (HAL_GPIO_ReadPin(GPIOD, GPIO_PIN_1) == GPIO_PIN_SET) {
+        if ((HAL_GetTick() - start) > TX_TIMEOUT_MS) {
+            // Timeout atteint : la radio reste occupée
+            printf("Erreur : BUSY timeout\n");  // Log pour diagnostic
+            return false;
+        }
+        HAL_Delay(1); // Petit délai pour ne pas bloquer complètement le MCU
+    }
+
+    // La radio est maintenant libre
+    return true;
+}
+
+// CRC
+uint16_t computeCRC16(const uint8_t* data, size_t length) {
+  uint16_t crc = 0xFFFF;
+  for (size_t i = 0; i < length; i++) {
+    crc ^= ((uint16_t)data[i] << 8);
+    for (uint8_t j = 0; j < 8; j++) {
+      if (crc & 0x8000) {
+        crc = (crc << 1) ^ 0x1021;
+      } else {
+        crc <<= 1;
+      }
+    }
+  }
+  return crc;
+}
+
+// Radio
+bool sendPacket(const char* msg) {
+    // Vérifier que la radio n'est pas occupée
+    waitWhileBusy();
+
+    // Réinitialiser le flag d'interruption
+    txDoneFlag = false;
+
+    // Démarrer la transmission
+    int state = radio.startTransmit(msg);
+    if (state != RADIOLIB_ERR_NONE) {
+        // Échec immédiat si radio refuse le paquet
+        return false;
+    }
+
+    // Attendre la fin de la transmission ou timeout
+    uint32_t start = HAL_GetTick();
+    while (!txDoneFlag) {
+        if ((HAL_GetTick() - start) > TX_TIMEOUT_MS) {
+            // Timeout : interrompre la transmission et signaler l'échec
+            radio.sleep();        // mettre la radio au repos pour éviter blocage
+            return false;
+        }
+        HAL_Delay(1); // petit délai pour ne pas bloquer totalement le MCU
+    }
+
+    // Transmission réussie
+    return true;
+}
+
+// Telemetry
+void buildTelemetry(void) {
+  telemetryAir.GPSlatitude = 48.8566;
+  telemetryAir.GPSlongitude = 2.3522;
+  telemetryAir.GPSheight = 120.5;
+  telemetryAir.pressure = 1013.25;
+  telemetryAir.temperature = 25.6;
+
+  telemetryAir.accelerationISM330DHCX_X = 0.1;
+  telemetryAir.accelerationISM330DHCX_Y = 0.2;
+  telemetryAir.accelerationISM330DHCX_Z = 0.3;
+
+  telemetryAir.gyroscopeISM330DHCX_X = 1.1;
+  telemetryAir.gyroscopeISM330DHCX_Y = 1.2;
+  telemetryAir.gyroscopeISM330DHCX_Z = 1.3;
+
+  telemetryAir.magnetometre_angles = 45.0;
+}
+
+// Telemetry
+void buildPacket(char* buffer, size_t size) {
+  packetCounter++;
+
+  char payload[400];
+  snprintf(payload, sizeof(payload),
+           "%lu,%.6f,%.6f,%.2f,%.2f,%.2f,"
+           "%.2f,%.2f,%.2f,"
+           "%.2f,%.2f,%.2f,"
+           "%.2f",
+           packetCounter,
+           telemetryAir.GPSlatitude,
+           telemetryAir.GPSlongitude,
+           telemetryAir.GPSheight,
+           telemetryAir.pressure,
+           telemetryAir.temperature,
+           telemetryAir.accelerationISM330DHCX_X,
+           telemetryAir.accelerationISM330DHCX_Y,
+           telemetryAir.accelerationISM330DHCX_Z,
+           telemetryAir.gyroscopeISM330DHCX_X,
+           telemetryAir.gyroscopeISM330DHCX_Y,
+           telemetryAir.gyroscopeISM330DHCX_Z,
+           telemetryAir.magnetometre_angles);
+
+  uint16_t crc = computeCRC16((uint8_t*)payload, strlen(payload));
+
+  snprintf(buffer, size,
+           "DATA.txt:%s,CRC=%04X\n",
+           payload,
+           crc);
+}
+
+// Radio
+void transmitCycle(void) {
+    uint32_t cycleStart = HAL_GetTick();
+
+    // Construire les données pour ce cycle
+    buildTelemetry();
+    buildPacket(txBuffer, sizeof(txBuffer));
+
+    // Envoi des 3 répétitions à T=0, T=100, T=200 ms
+    for (int i = 0; i < 3; i++) {
+        // Attendre le moment exact
+        while ((HAL_GetTick() - cycleStart) < i * TX_SPACING_MS);
+
+        // Envoi du paquet
+        sendPacket(txBuffer);
+    }
+
+    // Silence radio jusqu'à la fin du cycle
+    while ((HAL_GetTick() - cycleStart) < CYCLE_TIME_MS);
+}
+
+// Setup
+void setup(void) {
+  HAL_Delay(2000);
+
+  int state = radio.begin();
+  if (state != RADIOLIB_ERR_NONE) {
+    while (1);
+  }
+
+  radio.setDio1Action(onDio1Rise);
+
+  radio.setPacketType(RADIOLIB_SX128X_PACKET_TYPE_LORA);
+  radio.setFrequency(2400.0);
+  radio.setBandwidth(125.0); // corrigé pour SF7 compatible
+  radio.setSpreadingFactor(7);
+  radio.setCodingRate(5);
+  radio.setOutputPower(10);
+}
+
+// Loop
+void loop(void) {
+  if ((HAL_GetTick() - lastCycleTime) >= CYCLE_TIME_MS) {
+    lastCycleTime = HAL_GetTick();
+    transmitCycle();
+  }
+}

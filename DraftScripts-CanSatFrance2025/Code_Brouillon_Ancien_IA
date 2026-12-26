@@ -1,0 +1,1017 @@
+*/
+
+Intégration CubeMX (à faire impérativement) :
+- SPI2 : Slave, NSS hardware (PB12), SCK PB13, MISO PB14, MOSI PB15, DMA TX/RX.
+- GPIO PA8 : sortie push-pull => RPI_IRQ.
+- USART1 : 115200, RX DMA en mode circular + IDLE interrupt activé (ou DMA uniquement,
+on lit le NDTR).
+- SPI1 : Master, DMA TX/RX (capteurs). + GPIO CS baro/mag/imu (sorties).
+- I2C1 : IT (Master Tx/Rx IT) ou DMA (si vous préférez). Ici : IT.
+- SPI3 : Master + DMA pour SX1280 (optionnel si radio pas encore câblée).
+- Désactiver JTAG sur PA15 si utilisé pour CS SX1280 (comme ton CDC).
+Choix pragmatique sur GPS :
+- Ton CDC met double gps_lat/gps_lon dans TelemetryPacket. En embedded, double dans
+struct packed
+est une source d’ennuis (alignement/ABI). Sans ton accord, je ne change pas ton CDC.
+Donc ici :
+- Interne : je parse GPS en double (deg).
+- SPI frame : je garde les double comme tu l’as écrit (mais j’ajoute une NOTE plus bas)..
+
+*/
+#include "main.h"
+#include <cstdint>
+#include <cstring>
+#include <cmath>
+
+
+// 1. HANDLES HAL générés par CubeMX
+
+extern SPI_HandleTypeDef hspi1; // capteurs baro/mag/imu
+extern SPI_HandleTypeDef hspi2; // RPi <-> STM32 (STM32 slave)
+extern SPI_HandleTypeDef hspi3; // SX1280 (radio)
+extern UART_HandleTypeDef huart1; // GPS
+extern I2C_HandleTypeDef hi2c1; // env
+
+
+
+// 2) CONFIG BOARD (à compléter: pins CS réels etc.)
+
+namespace board
+{
+// --- IRQ vers Raspberry Pi
+// CDC: IRQ = PA8
+constexpr GPIO_TypeDef* RPI_IRQ_GPIO = GPIOA;
+constexpr uint16_t RPI_IRQ_PIN = GPIO_PIN_8;
+inline void rpi_irq_high() { HAL_GPIO_WritePin(RPI_IRQ_GPIO, RPI_IRQ_PIN,
+GPIO_PIN_SET); }
+inline void rpi_irq_low() { HAL_GPIO_WritePin(RPI_IRQ_GPIO, RPI_IRQ_PIN,
+GPIO_PIN_RESET); }
+
+// --- SPI1 CS (INCONNU -> à remplir)
+// Remplace ces valeurs par vos vrais ports/pins.
+constexpr GPIO_TypeDef* BARO_CS_GPIO = GPIOB;
+constexpr uint16_t BARO_CS_PIN = GPIO_PIN_0;
+constexpr GPIO_TypeDef* MAG_CS_GPIO = GPIOB;
+constexpr uint16_t MAG_CS_PIN = GPIO_PIN_1;
+
+// IMU inconnue: si vous avez une IMU sur SPI1, définissez aussi son CS ici.
+constexpr GPIO_TypeDef* IMU_CS_GPIO = GPIOB;
+constexpr uint16_t IMU_CS_PIN = GPIO_PIN_2;
+inline void cs_low(GPIO_TypeDef* g, uint16_t p) { HAL_GPIO_WritePin(g, p,
+GPIO_PIN_RESET); }
+inline void cs_high(GPIO_TypeDef* g, uint16_t p) { HAL_GPIO_WritePin(g, p,
+GPIO_PIN_SET); }
+
+// --- I2C adresses (7-bit) (à confirmer selon votre câblage)
+constexpr uint8_t SHT45_ADDR_7B = 0x44;
+constexpr uint8_t BH1750_ADDR_7B = 0x23; // 0x5C si ADDR pin = HIGH
+constexpr uint16_t i2c_addr8(uint8_t addr7) { return uint16_t(addr7) << 1; }
+
+// --- SX1280 pins (CDC)
+// CS: PA15, BUSY: PD3, RST: PD4. DIO/IRQ radio non donné -> à compléter si utilisé.
+constexpr GPIO_TypeDef* SX_CS_GPIO = GPIOA;
+constexpr uint16_t SX_CS_PIN = GPIO_PIN_15;
+constexpr GPIO_TypeDef* SX_BUSY_GPIO = GPIOD;
+constexpr uint16_t SX_BUSY_PIN = GPIO_PIN_3;
+constexpr GPIO_TypeDef* SX_RST_GPIO = GPIOD;
+constexpr uint16_t SX_RST_PIN = GPIO_PIN_4;
+inline bool sx_busy() { return HAL_GPIO_ReadPin(SX_BUSY_GPIO, SX_BUSY_PIN) ==
+GPIO_PIN_SET; }
+}
+
+
+
+// 3) TIMEBASE
+static inline uint32_t now_ms() { return HAL_GetTick(); }
+
+
+
+// 4) CRC16-CCITT (simple, fiable)
+static inline uint16_t crc16_ccitt(const uint8_t* data, size_t len, uint16_t seed = 0xFFFF)
+{
+uint16_t crc = seed;
+for (size_t i = 0; i < len; ++i)
+{
+crc ^= uint16_t(data[i]) << 8;
+for (int b = 0; b < 8; ++b)
+crc = (crc & 0x8000) ? uint16_t((crc << 1) ^ 0x1021) : uint16_t(crc << 1);
+}
+return crc;
+}
+
+
+
+// 5) CDC structs (tels que fournis)
+// Note: double + packed -> potentiellement non aligné. Je le garde car tu l’imposes.
+typedef struct __attribute__((packed)) {
+uint32_t timestamp_ms;
+float accel_x, accel_y, accel_z;
+float gyro_x, gyro_y, gyro_z;
+double gps_lat, gps_lon;
+float altitude_baro;
+uint8_t battery_percent;
+uint8_t system_state; // 0=Init, 1=OK, 2=FailSafe
+} TelemetryPacket;
+typedef struct __attribute__((packed)) {
+uint8_t control_mode; // 0=Manual, 1=Auto, 2=Land
+float target_pitch;
+float target_roll;
+float target_yaw_rate;
+float throttle_percent;
+uint16_t checksum; // CRC16
+} ControlPacket;
+
+
+
+// 6) SPI2 FRAME ROBUSTE (taille fixe, full-duplex, CRC)
+// Pourquoi: une transaction SPI doit clocker N octets FIXES. Sinon on tombe dans des
+incohérences.
+// Ici: RPi lit TelemetryPacket et envoie ControlPacket en même temps, dans un même
+frame.
+namespace spi2proto
+{
+constexpr uint16_t MAGIC = 0xCA5A; // juste un repère
+constexpr uint8_t VER = 1;
+struct __attribute__((packed)) FrameHeader {
+uint16_t magic;
+uint8_t version;
+uint8_t reserved;
+uint16_t seq; // compteur frame
+uint16_t payload_len; // pour debug, pas strictement requis
+};
+
+// Frame fixe: Header + Telemetry + Control + CRC16(frame sans crc)
+struct __attribute__((packed)) SpiFrame {
+FrameHeader header;
+TelemetryPacket telemetry;
+ControlPacket control;
+uint16_t crc16;
+};
+static_assert(sizeof(SpiFrame) < 512, "SPI2 frame trop grand pour DMA raisonnable");
+inline uint16_t compute_crc(const SpiFrame& f)
+{
+// CRC sur tous les octets sauf le champ crc16 final.
+return crc16_ccitt(reinterpret_cast<const uint8_t*>(&f), sizeof(SpiFrame) -
+sizeof(uint16_t));
+}
+}
+
+
+
+// 7) FAIL-SAFE MANAGER (CDC)
+class FailSafe
+{
+public:
+void init(uint32_t now)
+{
+last_valid_ms_ = now;
+in_failsafe_ = true; // au boot, on considère qu’on n’a pas de RPi valide
+streak_start_ms_ = 0;
+}
+void on_valid_control(uint32_t now)
+{
+last_valid_ms_ = now;
+if (in_failsafe_)
+{
+if (streak_start_ms_ == 0) streak_start_ms_ = now;
+}
+else
+{
+streak_start_ms_ = 0;
+}
+}
+bool update(uint32_t now)
+{
+if (!in_failsafe_)
+{
+if (uint32_t(now - last_valid_ms_) > 50u)
+{
+in_failsafe_ = true;
+streak_start_ms_ = 0;
+}
+}
+else
+{
+// en fail-safe, on ne sort que si validité continue > 500ms
+if (streak_start_ms_ != 0 && uint32_t(now - streak_start_ms_) > 500u)
+{
+in_failsafe_ = false;
+streak_start_ms_ = 0;
+last_valid_ms_ = now;
+}
+}
+return in_failsafe_;
+}
+bool in_failsafe() const { return in_failsafe_; }
+private:
+uint32_t last_valid_ms_{0};
+uint32_t streak_start_ms_{0};
+bool in_failsafe_{true};
+};
+
+
+
+// 8) GPS (USART1 + DMA circular) — parsing NMEA minimal (GGA/RMC)
+// Objectif: récupérer lat/lon (double) de manière non bloquante.
+static double nmea_degmin_to_deg(const char* field, char hemi)
+{
+if (!field || !*field) return NAN;
+const double v = std::atof(field);
+const int deg = int(v / 100.0);
+const double minutes = v - double(deg) * 100.0;
+double out = double(deg) + minutes / 60.0;
+if (hemi == 'S' || hemi == 'W') out = -out;
+return out;
+}
+class GpsDmaNmea
+{
+public:
+void init()
+{
+// Démarre RX DMA en circular. CubeMX doit configurer DMA en circular.
+HAL_UART_Receive_DMA(&huart1, dma_buf_, sizeof(dma_buf_));
+rd_ = 0;
+lat_ = lon_ = NAN;
+valid_ = false;
+}
+void poll()
+{
+const uint16_t pos = uint16_t(sizeof(dma_buf_) -
+__HAL_DMA_GET_COUNTER(huart1.hdmarx));
+while (rd_ != pos)
+{
+const char c = char(dma_buf_[rd_]);
+rd_ = uint16_t((rd_ + 1) % sizeof(dma_buf_));
+feed_char(c);
+}
+}
+bool valid() const { return valid_; }
+double lat() const { return lat_; }
+double lon() const { return lon_; }
+private:
+void feed_char(char c)
+{
+if (c == '\r') return;
+if (c == '\n')
+{
+line_[line_len_] = '\0';
+parse_line(line_);
+line_len_ = 0;
+return;
+}
+if (line_len_ + 1 < sizeof(line_))
+line_[line_len_++] = c;
+else
+line_len_ = 0;
+}
+void parse_line(const char* s)
+{
+// Support minimal: GGA ou RMC
+const bool is_gga = (std::strncmp(s, "$GPGGA", 6) == 0) || (std::strncmp(s, "$GNGGA",
+6) == 0);
+const bool is_rmc = (std::strncmp(s, "$GPRMC", 6) == 0) || (std::strncmp(s, "$GNRMC",
+6) == 0);
+if (!is_gga && !is_rmc) return;
+char buf[128];
+std::strncpy(buf, s, sizeof(buf) - 1);
+buf[sizeof(buf) - 1] = '\0';
+const char* tok[20]{};
+int n = 0;
+char* p = buf;
+tok[n++] = p;
+while (*p && n < 20)
+{
+if (*p == ',')
+{
+*p = '\0';
+tok[n++] = p + 1;
+}
+++p;
+}
+if (is_gga)
+{
+// fields: 2=lat,3=N/S,4=lon,5=E/W,6=fixQuality
+if (n < 7) return;
+const int fix = std::atoi(tok[6]);
+if (fix <= 0) { valid_ = false; return; }
+const double lat = nmea_degmin_to_deg(tok[2], tok[3][0]);
+const double lon = nmea_degmin_to_deg(tok[4], tok[5][0]);
+if (std::isfinite(lat) && std::isfinite(lon))
+{
+lat_ = lat; lon_ = lon; valid_ = true;
+}
+}
+else // RMC
+{
+// fields: 2=status,3=lat,4=N/S,5=lon,6=E/W
+if (n < 7) return;
+if (tok[2][0] != 'A') { valid_ = false; return; }
+const double lat = nmea_degmin_to_deg(tok[3], tok[4][0]);
+const double lon = nmea_degmin_to_deg(tok[5], tok[6][0]);
+if (std::isfinite(lat) && std::isfinite(lon))
+{
+lat_ = lat; lon_ = lon; valid_ = true;
+}
+}
+}
+private:
+uint8_t dma_buf_[512]{};
+uint16_t rd_{0};
+char line_[128]{};
+size_t line_len_{0};
+double lat_{NAN}, lon_{NAN};
+bool valid_{false};
+};
+
+
+
+// 9) SPI1 BUS ARBITER (capteurs) — non bloquant, un DMA à la fois.
+class Spi1Bus
+{
+public:
+enum class Owner : uint8_t { None=0, Baro, Mag, Imu };
+void init() { owner_ = Owner::None; busy_ = false; }
+bool busy() const { return busy_; }
+Owner owner() const { return owner_; }
+bool start_dma(Owner o, uint8_t* tx, uint8_t* rx, uint16_t len)
+{
+if (busy_) return false;
+owner_ = o;
+busy_ = true;
+if (HAL_SPI_TransmitReceive_DMA(&hspi1, tx, rx, len) != HAL_OK)
+{
+busy_ = false;
+owner_ = Owner::None;
+return false;
+}
+return true;
+}
+void on_dma_done()
+{
+busy_ = false;
+// owner_ reste défini pour que le driver puisse finaliser,
+// puis le driver appellera release().
+}
+void release()
+{
+owner_ = Owner::None;
+}
+private:
+volatile bool busy_{false};
+volatile Owner owner_{Owner::None};
+};
+
+
+
+// 10) Drivers capteurs (réalistes mais “à risque” faute d’infos)
+// Objectif: ils NE bloquent pas, et ils sont structurés correctement.
+// 10.1 IMU — INCONNUE -> stub propre (compile, ne bloque pas).
+class ImuStub
+{
+public:
+void init() {}
+void request() { /* rien */ }
+void poll(float& ax, float& ay, float& az, float& gx, float& gy, float& gz)
+{
+// Sans modèle IMU, on ne peut pas lire de registres. On renvoie 0.
+ax = ay = az = 0.0f;
+gx = gy = gz = 0.0f;
+}
+};
+// 10.2 BMP581 SPI — tentative non bloquante
+class Bmp581Spi
+{
+public:
+void init(Spi1Bus& bus)
+{
+bus_ = &bus;
+state_ = State::Idle;
+last_ms_ = 0;
+pressure_pa_ = NAN;
+temp_c_ = NAN;
+altitude_m_ = NAN;
+}
+void request()
+{
+// on déclenche une lecture si assez de temps s’est écoulé
+const uint32_t now = now_ms();
+if (uint32_t(now - last_ms_) >= 10u) // 100 Hz max
+{
+last_ms_ = now;
+if (state_ == State::Idle) state_ = State::StartRead;
+}
+}
+void poll()
+{
+if (!bus_) return;
+switch (state_)
+{
+case State::Idle:
+break;
+case State::StartRead:
+// Trame SPI “classique”: opcode + addr + dummy...
+// ATTENTION: BMP581 réel peut exiger un autre format.
+if (bus_->busy()) break;
+std::memset(tx_, 0, sizeof(tx_));
+tx_[0] = 0x03; // READ opcode (HYPOTHÈSE)
+tx_[1] = 0x1D; // data start (HYPOTHÈSE: press/temp)
+// On lit 6 octets data -> total 2+6
+len_ = 8;
+board::cs_low(board::BARO_CS_GPIO, board::BARO_CS_PIN);
+if (bus_->start_dma(Spi1Bus::Owner::Baro, tx_, rx_, len_))
+{
+state_ = State::WaitDma;
+}
+else
+{
+board::cs_high(board::BARO_CS_GPIO, board::BARO_CS_PIN);
+state_ = State::Idle;
+}
+break;
+case State::WaitDma:
+// rien : fin DMA via callback -> on_dma_done()
+break;
+case State::Decode:
+{
+// RX[0..1] junk, RX[2..7] data
+const uint8_t* d = &rx_[2];
+const uint32_t t_raw = (uint32_t(d[0])<<16) | (uint32_t(d[1])<<8) | uint32_t(d[2]);
+const uint32_t p_raw = (uint32_t(d[3])<<16) | (uint32_t(d[4])<<8) | uint32_t(d[5]);
+// Conversion “minimale” (HYPOTHÈSE) :
+temp_c_ = float(double(t_raw) / 65536.0);
+pressure_pa_ = float(double(p_raw) / 64.0);
+if (std::isfinite(pressure_pa_))
+altitude_m_ = 44330.0f * (1.0f - std::pow(pressure_pa_ / 101325.0f, 0.1903f));
+state_ = State::Idle;
+break;
+}
+}
+}
+void on_dma_done(Spi1Bus& bus)
+{
+if (state_ != State::WaitDma) return;
+if (bus.owner() != Spi1Bus::Owner::Baro) return;
+board::cs_high(board::BARO_CS_GPIO, board::BARO_CS_PIN);
+bus.release();
+state_ = State::Decode;
+}
+float altitude_m() const { return altitude_m_; }
+private:
+enum class State : uint8_t { Idle, StartRead, WaitDma, Decode };
+Spi1Bus* bus_{nullptr};
+State state_{State::Idle};
+uint32_t last_ms_{0};
+uint8_t tx_[16]{};
+uint8_t rx_[16]{};
+uint16_t len_{0};
+float pressure_pa_{NAN};
+float temp_c_{NAN};
+float altitude_m_{NAN};
+};
+// 10.3 “MMC” magnétomètre — modèle inconnu -> stub propre
+class MagStub
+{
+public:
+void init(Spi1Bus&) {}
+void request() {}
+void poll(float& mx, float& my, float& mz)
+{
+mx = my = mz = NAN;
+}
+};
+// 10.4 I2C ENV (SHT45 + BH1750) — implémentation non bloquante IT (fiable si adresses
+correctes)
+static uint8_t crc8_sensirion(const uint8_t* data, size_t len)
+{
+uint8_t crc = 0xFF;
+for (size_t i = 0; i < len; ++i)
+{
+crc ^= data[i];
+for (int b = 0; b < 8; ++b)
+crc = (crc & 0x80) ? uint8_t((crc << 1) ^ 0x31) : uint8_t(crc << 1);
+}
+return crc;
+}
+class EnvI2c
+{
+public:
+enum class Owner : uint8_t { None=0, ShtTx, ShtRx, BhTx, BhRx };
+void init()
+{
+owner_ = Owner::None;
+// SHT
+sht_state_ = ShtState::Idle;
+sht_last_ms_ = 0;
+sht_temp_c_ = NAN;
+sht_rh_ = NAN;
+// BH
+bh_state_ = BhState::InitPowerOn;
+bh_last_ms_ = 0;
+bh_lux_ = NAN;
+bh_t0_ = 0;
+}
+void poll()
+{
+// SHT45: lecture toutes les 200ms
+const uint32_t now = now_ms();
+if (sht_state_ == ShtState::Idle && uint32_t(now - sht_last_ms_) >= 200u)
+{
+sht_start_measure();
+}
+if (sht_state_ == ShtState::WaitMeasure && uint32_t(now - sht_t0_) >= 10u)
+{
+sht_read_result();
+}
+// BH1750: mesure toutes les 300ms
+bh_tick();
+}
+// getters
+float sht_temp_c() const { return sht_temp_c_; }
+float sht_rh() const { return sht_rh_; }
+float bh_lux() const { return bh_lux_; }
+// callbacks HAL (doivent être appelés)
+void on_i2c_tx_done()
+{
+if (owner_ == Owner::ShtTx && sht_state_ == ShtState::CmdSent)
+{
+sht_state_ = ShtState::WaitMeasure;
+sht_t0_ = now_ms();
+owner_ = Owner::None;
+return;
+}
+if (owner_ == Owner::BhTx)
+{
+if (bh_state_ == BhState::InitCmdSent) { bh_state_ = BhState::Idle; bh_last_ms_ =
+now_ms(); }
+else if (bh_state_ == BhState::CmdSent) { bh_state_ = BhState::WaitConv; bh_t0_ =
+now_ms(); }
+owner_ = Owner::None;
+return;
+}
+owner_ = Owner::None;
+}
+void on_i2c_rx_done()
+{
+if (owner_ == Owner::ShtRx && sht_state_ == ShtState::ReadPending)
+{
+parse_sht();
+sht_state_ = ShtState::Idle;
+sht_last_ms_ = now_ms();
+owner_ = Owner::None;
+return;
+}
+if (owner_ == Owner::BhRx && bh_state_ == BhState::ReadPending)
+{
+parse_bh();
+bh_state_ = BhState::Idle;
+bh_last_ms_ = now_ms();
+owner_ = Owner::None;
+return;
+}
+owner_ = Owner::None;
+}
+private:
+// ---- SHT45
+enum class ShtState : uint8_t { Idle, CmdSent, WaitMeasure, ReadPending };
+void sht_start_measure()
+{
+if (owner_ != Owner::None) return;
+if (HAL_I2C_GetState(&hi2c1) != HAL_I2C_STATE_READY) return;
+const uint8_t cmd = 0xFD; // high repeatability (SHT4x family)
+if (HAL_I2C_Master_Transmit_IT(&hi2c1, board::i2c_addr8(board::SHT45_ADDR_7B),
+const_cast<uint8_t*>(&cmd), 1) == HAL_OK)
+{
+owner_ = Owner::ShtTx;
+sht_state_ = ShtState::CmdSent;
+}
+}
+void sht_read_result()
+{
+if (owner_ != Owner::None) return;
+if (HAL_I2C_GetState(&hi2c1) != HAL_I2C_STATE_READY) return;
+if (HAL_I2C_Master_Receive_IT(&hi2c1, board::i2c_addr8(board::SHT45_ADDR_7B),
+sht_rx_, sizeof(sht_rx_)) == HAL_OK)
+{
+owner_ = Owner::ShtRx;
+sht_state_ = ShtState::ReadPending;
+}
+}
+void parse_sht()
+{
+// rx: T[2] CRC, RH[2] CRC
+if (crc8_sensirion(&sht_rx_[0], 2) != sht_rx_[2]) return;
+if (crc8_sensirion(&sht_rx_[3], 2) != sht_rx_[5]) return;
+const uint16_t t_raw = (uint16_t(sht_rx_[0])<<8) | uint16_t(sht_rx_[1]);
+const uint16_t rh_raw = (uint16_t(sht_rx_[3])<<8) | uint16_t(sht_rx_[4]);
+sht_temp_c_ = -45.0f + 175.0f * (float(t_raw) / 65535.0f);
+sht_rh_ = 100.0f * (float(rh_raw) / 65535.0f);
+}
+// ---- BH1750
+enum class BhState : uint8_t { InitPowerOn, InitCmdSent, Idle, CmdSent, WaitConv,
+ReadPending };
+void bh_tick()
+{
+const uint32_t now = now_ms();
+switch (bh_state_)
+{
+case BhState::InitPowerOn:
+if (owner_ != Owner::None) break;
+if (HAL_I2C_GetState(&hi2c1) != HAL_I2C_STATE_READY) break;
+// power on
+bh_cmd_ = 0x01;
+if (HAL_I2C_Master_Transmit_IT(&hi2c1,
+board::i2c_addr8(board::BH1750_ADDR_7B),
+&bh_cmd_, 1) == HAL_OK)
+{
+owner_ = Owner::BhTx;
+bh_state_ = BhState::InitCmdSent;
+}
+break;
+case BhState::InitCmdSent:
+break;
+case BhState::Idle:
+if (uint32_t(now - bh_last_ms_) >= 300u)
+{
+if (owner_ != Owner::None) break;
+if (HAL_I2C_GetState(&hi2c1) != HAL_I2C_STATE_READY) break;
+// one-time high-res mode
+bh_cmd_ = 0x20;
+if (HAL_I2C_Master_Transmit_IT(&hi2c1,
+board::i2c_addr8(board::BH1750_ADDR_7B),
+&bh_cmd_, 1) == HAL_OK)
+{
+owner_ = Owner::BhTx;
+bh_state_ = BhState::CmdSent;
+}
+}
+break;
+case BhState::CmdSent:
+break;
+case BhState::WaitConv:
+// conversion ~120ms typ, on prend 180ms safe
+if (uint32_t(now - bh_t0_) >= 180u)
+{
+if (owner_ != Owner::None) break;
+if (HAL_I2C_GetState(&hi2c1) != HAL_I2C_STATE_READY) break;
+if (HAL_I2C_Master_Receive_IT(&hi2c1,
+board::i2c_addr8(board::BH1750_ADDR_7B),
+bh_rx_, sizeof(bh_rx_)) == HAL_OK)
+{
+owner_ = Owner::BhRx;
+bh_state_ = BhState::ReadPending;
+}
+}
+break;
+case BhState::ReadPending:
+break;
+}
+}
+void parse_bh()
+{
+const uint16_t raw = (uint16_t(bh_rx_[0])<<8) | uint16_t(bh_rx_[1]);
+bh_lux_ = float(raw) / 1.2f;
+}
+private:
+Owner owner_{Owner::None};
+// SHT
+ShtState sht_state_{ShtState::Idle};
+uint32_t sht_last_ms_{0};
+uint32_t sht_t0_{0};
+uint8_t sht_rx_[6]{};
+float sht_temp_c_{NAN};
+float sht_rh_{NAN};
+// BH
+BhState bh_state_{BhState::InitPowerOn};
+uint32_t bh_last_ms_{0};
+uint32_t bh_t0_{0};
+uint8_t bh_cmd_{0};
+uint8_t bh_rx_[2]{};
+float bh_lux_{NAN};
+};
+
+
+
+// 11) SX1280 RADIO — squelette non bloquant (sans registers exacts / IRQ exact)
+// Tu as demandé “code complet”: je fournis la structure complète.
+// MAIS: sans DIOx/IRQ, on ne peut pas terminer l’émission “proprement”.
+class Sx1280Radio
+{
+public:
+void init()
+{
+state_ = State::Idle;
+last_tx_ms_ = 0;
+pending_ = false;
+// Reset hardware
+HAL_GPIO_WritePin(board::SX_RST_GPIO, board::SX_RST_PIN,
+GPIO_PIN_RESET);
+// Pas de delay bloquant -> on laissera 5ms passer via tick()
+rst_t0_ = now_ms();
+resetting_ = true;
+}
+void set_payload(const uint8_t* data, uint16_t len)
+{
+if (len > sizeof(payload_)) len = sizeof(payload_);
+std::memcpy(payload_, data, len);
+payload_len_ = len;
+pending_ = true;
+}
+void tick()
+{
+const uint32_t now = now_ms();
+// Reset non bloquant
+if (resetting_)
+{
+if (uint32_t(now - rst_t0_) >= 5u)
+{
+HAL_GPIO_WritePin(board::SX_RST_GPIO, board::SX_RST_PIN,
+GPIO_PIN_SET);
+resetting_ = false;
+}
+return;
+}
+// Scheduler 600ms
+if (uint32_t(now - last_tx_ms_) >= 600u)
+{
+if (pending_ && state_ == State::Idle)
+{
+// Lance une “émission” non bloquante.
+// En vrai: il faut envoyer les commandes SPI au SX1280 (SetPacketType,
+SetRfFrequency, etc.).
+// Ici: squelette -> on simule un start TX si BUSY=0.
+if (!board::sx_busy())
+{
+start_tx();
+last_tx_ms_ = now;
+}
+}
+}
+// Dans un driver réel : on attendrait IRQ “TX done” et on repasserait Idle.
+// Sans DIOx/IRQ, on fait une sortie par timeout conservateur (~250ms)
+if (state_ == State::TxRunning)
+{
+if (uint32_t(now - tx_t0_) >= 250u)
+state_ = State::Idle;
+}
+}
+private:
+enum class State : uint8_t { Idle, TxRunning };
+void start_tx()
+{
+// CS low, SPI3 DMA, etc. (non implémenté sans protocole de commandes)
+// On marque juste l’état.
+pending_ = false;
+state_ = State::TxRunning;
+tx_t0_ = now_ms();
+}
+private:
+State state_{State::Idle};
+uint32_t last_tx_ms_{0};
+bool resetting_{false};
+uint32_t rst_t0_{0};
+bool pending_{false};
+uint8_t payload_[64]{};
+uint16_t payload_len_{0};
+uint32_t tx_t0_{0};
+};
+
+
+
+// 12) SENSOR MANAGER — “récupérer tout”, sans traitement métier.
+// -------------------------------------------------------------------------------------------------
+class SensorManager
+{
+public:
+void init()
+{
+spi1_.init();
+gps_.init();
+env_.init();
+imu_.init();
+baro_.init(spi1_);
+mag_.init(spi1_);
+last_update_ms_ = now_ms();
+// initial snapshot
+std::memset(&snap_, 0, sizeof(snap_));
+snap_.gps_lat = NAN;
+snap_.gps_lon = NAN;
+snap_.altitude_baro = NAN;
+snap_.battery_percent = 100; // placeholder
+snap_.system_state = 0;
+}
+void poll()
+{
+// GPS parsing continu
+gps_.poll();
+// I2C env
+env_.poll();
+// Capteurs SPI1 : on demande périodiquement, ils arbitrent via bus
+baro_.request();
+baro_.poll();
+// mag stub: request/poll sans effet réel
+mag_.request();
+float mx,my,mz;
+mag_.poll(mx,my,mz);
+(void)mx; (void)my; (void)mz;
+// IMU stub
+float ax,ay,az,gx,gy,gz;
+imu_.request();
+imu_.poll(ax,ay,az,gx,gy,gz);
+// Met à jour le snapshot “à plat”
+snap_.timestamp_ms = now_ms();
+snap_.accel_x = ax; snap_.accel_y = ay; snap_.accel_z = az;
+snap_.gyro_x = gx; snap_.gyro_y = gy; snap_.gyro_z = gz;
+if (gps_.valid()) { snap_.gps_lat = gps_.lat(); snap_.gps_lon = gps_.lon(); }
+snap_.altitude_baro = baro_.altitude_m();
+// Env (non demandé dans TelemetryPacket du CDC, mais utile si vous l’ajoutez)
+// Ici on ne l’embarque pas dans TelemetryPacket car ton CDC ne le prévoit pas.
+}
+void on_spi1_dma_done()
+{
+// Callback HAL : SPI1 DMA terminé -> dispatcher selon owner
+spi1_.on_dma_done();
+if (spi1_.owner() == Spi1Bus::Owner::Baro) baro_.on_dma_done(spi1_);
+// Mag/IMU (si implémentés) feraient pareil ici.
+}
+const TelemetryPacket& telemetry() const { return snap_; }
+EnvI2c& env() { return env_; }
+private:
+TelemetryPacket snap_{};
+uint32_t last_update_ms_{0};
+Spi1Bus spi1_{};
+GpsDmaNmea gps_{};
+EnvI2c env_{};
+ImuStub imu_{};
+Bmp581Spi baro_{};
+MagStub mag_{};
+};
+
+
+
+// 13) SPI2 LINK — STM32 Slave, IRQ, DMA, CRC, validation ControlPacket, fail-safe
+gating.
+// -------------------------------------------------------------------------------------------------
+class Spi2Link
+{
+public:
+void init()
+{
+std::memset(&txrx_, 0, sizeof(txrx_));
+frame_seq_ = 0;
+ctrl_valid_ = false;
+busy_ = false;
+board::rpi_irq_low();
+}
+// Prépare le prochain frame à envoyer (télémétrie à jour).
+void prepare_telemetry(const TelemetryPacket& t)
+{
+txrx_.header.magic = spi2proto::MAGIC;
+txrx_.header.version = spi2proto::VER;
+txrx_.header.reserved = 0;
+txrx_.header.seq = ++frame_seq_;
+txrx_.header.payload_len = sizeof(TelemetryPacket);
+txrx_.telemetry = t;
+// IMPORTANT: le control vient du RPi dans le même frame (rempli en RX pendant
+DMA).
+// On met checksum à 0 dans txrx_.control côté STM32 : n’a pas d’importance en TX.
+txrx_.control.checksum = 0;
+// CRC frame
+txrx_.crc16 = spi2proto::compute_crc(txrx_);
+// On notifie le RPi : “j’ai un frame prêt”
+board::rpi_irq_high();
+}
+// Démarre une transaction SPI2 (full-duplex) si pas déjà en cours.
+// Dans un monde idéal, on déclenche sur NSS/CS, mais NSS hardware gère déjà la
+synchro.
+// Ici, on “arme” le DMA dès que possible. Le master RPi fournira les clocks au moment où
+il veut.
+void arm_dma_if_needed()
+{
+if (busy_) return;
+// On arme toujours une transaction de taille fixe.
+// Si le RPi ne clocke pas, le DMA reste en attente, ce n’est pas un blocage CPU.
+if (HAL_SPI_TransmitReceive_DMA(&hspi2,
+reinterpret_cast<uint8_t*>(&txrx_),
+reinterpret_cast<uint8_t*>(&rxbuf_),
+sizeof(spi2proto::SpiFrame)) == HAL_OK)
+{
+busy_ = true;
+}
+}
+// callback HAL fin DMA
+void on_dma_done()
+{
+busy_ = false;
+board::rpi_irq_low();
+// rxbuf_ contient ce que le RPi a clocké vers nous (header/control/crc côté RPi)
+// On valide CRC frame d’abord (robustesse).
+const uint16_t got_crc = rxbuf_.crc16;
+rxbuf_.crc16 = spi2proto::compute_crc(rxbuf_);
+const bool frame_ok = (rxbuf_.crc16 == got_crc);
+// On restaure
+rxbuf_.crc16 = got_crc;
+if (!frame_ok)
+{
+ctrl_valid_ = false;
+return;
+}
+// Ensuite on valide le ControlPacket (checksum du CDC).
+// Convention: checksum = CRC16-CCITT sur ControlPacket avec checksum=0.
+ControlPacket c = rxbuf_.control;
+const uint16_t expected = c.checksum;
+c.checksum = 0;
+const uint16_t calc = crc16_ccitt(reinterpret_cast<const uint8_t*>(&c),
+sizeof(ControlPacket));
+if (calc == expected)
+{
+last_control_ = rxbuf_.control;
+ctrl_valid_ = true;
+}
+else
+{
+ctrl_valid_ = false;
+}
+}
+bool has_valid_control() const { return ctrl_valid_; }
+ControlPacket take_control()
+{
+ctrl_valid_ = false;
+return last_control_;
+}
+private:
+spi2proto::SpiFrame txrx_{}; // frame TX
+spi2proto::SpiFrame rxbuf_{}; // frame RX (ce que le RPi nous envoie)
+uint16_t frame_seq_{0};
+volatile bool busy_{false};
+volatile bool ctrl_valid_{false};
+ControlPacket last_control_{};
+};
+
+
+
+// 14) APP — boucle 10ms + fail-safe + radio scheduler
+static SensorManager g_sensors;
+static Spi2Link g_spi2;
+static FailSafe g_failsafe;
+static Sx1280Radio g_radio;
+static uint8_t system_state_byte(bool failsafe)
+{
+// CDC: 0=Init,1=OK,2=FailSafe
+return failsafe ? 2 : 1;
+}
+
+
+
+// 15) HAL CALLBACK ROUTING (très important)
+extern "C" void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef* hspi)
+{
+if (hspi == &hspi1) g_sensors.on_spi1_dma_done();
+if (hspi == &hspi2) g_spi2.on_dma_done();
+// SPI3 (radio) non utilisé dans squelette radio
+}
+extern "C" void HAL_I2C_MasterTxCpltCallback(I2C_HandleTypeDef* hi2c)
+{
+if (hi2c == &hi2c1) g_sensors.env().on_i2c_tx_done();
+}
+extern "C" void HAL_I2C_MasterRxCpltCallback(I2C_HandleTypeDef* hi2c)
+{
+if (hi2c == &hi2c1) g_sensors.env().on_i2c_rx_done();
+}
+
+
+
+// 16) MAIN LOOP (à appeler depuis main.c/main.cpp généré)
+extern "C" void Cansat_App_Init()
+{
+g_sensors.init();
+g_spi2.init();
+g_failsafe.init(now_ms());
+g_radio.init();
+board::rpi_irq_low();
+}
+extern "C" void Cansat_App_Loop()
+{
+// Cadence logique : 10ms
+uint32_t last_10ms = now_ms();
+uint32_t last_radio_payload = now_ms();
+while (1)
+{
+const uint32_t now = now_ms();
+// 1) Poll continu : acquisition capteurs, radio tick, armer SPI2
+g_sensors.poll();
+g_radio.tick();
+g_spi2.arm_dma_if_needed();
+// 2) Boucle 10ms : prépare telemetry, gère fail-safe, consomme control si valide
+if (uint32_t(now - last_10ms) >= 10u)
+{
+last_10ms += 10u;
+// Snapshot -> Telemetry
+TelemetryPacket t = g_sensors.telemetry();
+// Fail-safe update (selon commandes reçues)
+const bool fs = g_failsafe.update(now);
+t.system_state = system_state_byte(fs);
+// TODO batterie: à remplacer par ADC
+t.battery_percent = 100;
+// Important : notifier RPi + préparer frame
+g_spi2.prepare_telemetry(t);
+if (g_spi
