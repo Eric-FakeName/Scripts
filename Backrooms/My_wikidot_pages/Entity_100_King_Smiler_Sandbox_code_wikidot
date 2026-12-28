@@ -1,0 +1,622 @@
+[[html]]
+<audio controls class="audio" id="bgAudio">
+  <source src="https://cdn.freesound.org/previews/234/234510_847303-lq.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+document.getElementById("bgAudio").volume = 0.3;
+</script>
+[[/html]]
+
+[[module CSS]]
+.audio {
+  width: 300px;
+}
+[[/module]]
+
+
+[[div style="background:black; color:#00ff00; font-family:monospace; text-align:center; padding:50px 20px; min-height:100vh;"]]
+
+[[div style="margin-top:20px; display:inline-block; padding:10px 15px; color:#00ff00; max-width:600px; white-space:normal; word-wrap:break-word;"]]
+During the exploration of an unknown section of level "Windows" by the B. N. T. G. (some members of the Golden Acre section), two individuals suddenly disappeared.  
+//A recording was found several months later.// 
+[[/div]]
+
+[[div style="margin-top:20px; display:block; text-align:left; padding:10px 15px; color:#00ff00; max-width:600px; white-space:normal; word-wrap:break-word;"]]
+    C:\Users\DrLazareFiles\cinanamon>
+[[/div]]
+
+[[div style="
+margin-top:20px;
+border:1px solid #00ff00;
+padding:10px 15px;
+color:#00ff00;
+max-width:calc(100vw - 20px);
+box-sizing:border-box;
+overflow-wrap:break-word;
+"]]
+[[collapsible show="Click to display the transcription of recording 864 of the B. N. T. G. (archived by Dr. Lazare)" hide="Program executed ; displayed the transcription of recording 864 of the B. N. T. G. (archived by Dr. Lazare)"]]
+[[/div]]
+
+[[div style="margin-top:20px; text-align:left;"]]
+//-- Transcription: Recording n°864:
+04/08/2012 -- lvl 188 --//
+
+— You heard that… ?
+— …Yes. It comes from the end of the corridor.
+— It’s impossible, we already searched this area of level 188.
+— Exactly. This level is not like the others, it repeats.
+— Repeats what ?
+— The noises that we made before : we can hear the people. The moments. The errors.
+— Stop bro it’s not the moment to philosophize. This level does not do that dude. Look… the light at the end there. 
+— …It does not blink normally.
+— It looks like… that it moves, like that it breathes.
+— Ah yes… Step back.
+— Why ?
+— Because I already saw that.
+— Where?
+— Level 4. And that ended badly.
+— Ah… You mean that it is maybe a smiler? But it would have rushed at us since a long time there…
+— I see nothing. Ah… Just… eyes.
+You see them ?
+— …
+— You see them now?
+— Ah… Uh… Yes…
+— And that smile… damn…
+— It's a smiler. They are sensitive to the light… I am going to turn on my lamp.
+— Do not do that.
+— Why ?
+— Turn it off.
+— What ?
+— TURN OFF THE LAMP.
+— But are you crazy ?! That will move it away, the light.
+— DO IT NOW ! 
+— …ok… ok… it’s good… it’s turned off… but that moves away the smilers, you know…
+— Is it still there?
+— I don't know.
+— You are joking ?
+— I don't see it anymore.
+— So it’s gone ?
+— No.
+— Why ?
+— Because I hear it. I think that it laughs... 
+— No… no it’s in your head.
+— Listen.
+— …
+— …
+— ok… I heard it.
+— …do not turn around. Because I felt something move. Wait… There are wet traces on the ground… Step back slowly.
+— Too late.
+— Why? It came back ? Why it does not approach ?
+— Maybe it plays…?
+— With us ? A smiler never does that… You think that it is -
+— SHUT up.
+— …
+— …it moves forward.
+— Don't turn around
+— …
+— You feel it? It's just there.
+— At how many meters?
+— I don't know, but close… I am afraid to turn the flashlight on now, imagine if it was another entity... 
+— Don't say that.
+— …why it does not attack ?
+— I don't know, because it waits maybe ?
+— Waits what ?
+— I don't know... 
+— Run !!
+— Wait, I must take it in photo, it is not a normal smiler, it is-
+{Screams}
+
+//-- Recording cut --//
+[[/div]]
+
+[[/collapsible]]
+
+[[/div]]
+
+
+
+
+[[div style="
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:
+linear-gradient(rgba(0,0,0,0.65), rgba(0,0,0,0.65)),
+url('https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbDNpbDk4a2wxcnFyZzk0d21ueGZrZWt5bHphd2c3ZWd6aXpxMDk3ZSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/X4fPTLm2TCtkNiJnhE/giphy.gif');
+background-size:cover;
+background-position:center;
+background-repeat:no-repeat;
+z-index:-1;
+"]]
+[[/div]]
+
+
+[[div style="
+color:white;
+text-shadow:0 0 5px red, 0 0 10px yellow
+"]]
+
+
+[[span style="
+display:inline-block;
+padding:5px 10px;
+color:#000000;
+
+background-image:url('https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMmdlOXFuYWV3Z3JzZ29naDd6dDdrMDFjZG9rdTFiZXc3ODV3MnJvaiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/YMvQhzCgaB3wAXArNT/giphy.gif');
+background-size:cover;
+background-repeat:no-repeat;
+background-position:center;
+
+border-radius:12px;
+
+/* neon */
+text-shadow:
+0 0 5px #ffffff,
+0 0 10px #ffffff,
+0 0 20px #ffffff;
+"]]
++ __**Entity 100 : "King Smiler"**__
+[[/span]]
+  ‎                     
+[[span style="
+color: white;
+text-shadow:
+0 0 5px #ffffff,
+0 0 10px #ffffff,
+0 0 20px #ffffff;
+animation: smokeGlitch 1.2s infinite;
+display:inline-block;
+"]]
++++ **Introduction**
+[[/span]]
+
+King Smiler is an entity recently discovered during an exploration conducted by the B.N.T.G. on 04/08/2012. Section "Golden Acre" ventured into a previously uncharted area of Level 188. Reports describe the sighting of a humanoid Smiler measuring approximately **8.2 feet** (2.5 meters) in height. 
+
+
+[[span style="
+color: white;
+text-shadow:
+0 0 5px #ffffff,
+0 0 10px #ffffff,
+0 0 20px #ffffff;
+animation: smokeGlitch 1.2s infinite;
+display:inline-block;
+"]]
++++ **Description**
+[[/span]]
+  
+King Smiler is an 8.2 foot tall humanoid Smiler with four long double-knuckled arms, each ~5 feet (1.5 meters) long. His body is entirely black and emanates a black aura, a kind of dark and unsettling smoke...
+ He has small, sharp claws on each finger and long legs, giving him an imposing height. Like other Smilers he has two eyes and a large luminous white smile that never moves. 
+Studying the different types of Smilers reveals their diversity : some have black bodies, others do not and simply levitate... Their size varies, their smiles change, and so on. King Smiler's unique characteristic is not only that he has four long arms but also a second mouth on one of his right hands. This phenomenon has surprised many researchers (who nevertheless managed to photograph him !)
+
+[[div style="text-align:center;"]]
+[[span style="
+display:inline-block;
+border-radius:15px;
+overflow:hidden;
+box-shadow:0 0 5px white, 0 0 10px white, 0 0 20px white;
+"]]
+[[image https://i.ibb.co/nMNSkbLP/99d483c0-85c4-4508-ae8d-ffd04274b1ad.png width="300px"]]
+[[/span]]
+[[/div]]
+
+[[div style="text-align:center;"]]
+//The photograph cost the photographer his life.
+The camera's automatic sending feature has been triggered.// 
+[[/div]]
+
+
+[[span style="
+color: white;
+text-shadow:
+0 0 5px #ffffff,
+0 0 10px #ffffff,
+0 0 20px #ffffff;
+animation: smokeGlitch 1.2s infinite;
+display:inline-block;
+"]]
++++ **Abilities**
+[[/span]]
+
+* Runs at **25 miles per hour (40 km/h)** and possesses very high muscular strength.
+* Able to control any Smiler and seemingly generate them indefinitely
+* Can teleport between levels
+* Can alter its morphology and size (though it always retains its secondary mouth) 
+
+
+King Smiler runs extremely fast (much faster than the other Smilers) and researchers from the B.N.T.G. estimate its speed to be about 40 km/h (25 miles/hour). It also possesses immense strength. 
+
+Furthermore, such a smiler has only been observed once, and explorers are certain it is a unique specimen despite its sighting in several different levels. Indeed, when the King Smiler is observed in one level, no other team manages to find another one in a different level. To ensure the creature's unique existence, a locator has been placed on its body to determine its location.
+The results were striking... This entity has the power to teleport to different levels, hence the observation of it on several different levels. Thus researchers concluded that this monster is unique and that there are no other specimens, after thorough research.
+
+During a specific exploration of [[[https://backrooms.fandom.com/wiki/Level_188 | Level 188]]], King Smiler was observed alongside several “standard” Smilers. Reports indicate that King Smiler can command smilers with shouts and that he can even summon them at will ! These abilities make him extremely dangerous, and he can even change his shape and size...
+However it is very difficult for this entity to be in areas with high levels of light (for most "normal" smilers it is simply impossible).
+
+
+__Survival Guidelines__
+
+If you encounter this entity, follow these guidelines carefully :
+
+* Do not run under normal circumstances. Even highly trained individuals cannot outrun King Smiler. Only attempt to run if you are heading toward a well-lit area nearby, or if you are already far enough away to safely escape.
+
+* The entity has **excellent hearing** and can detect movement from a great distance. Minimize all noise... 
+
+* Exploit its weakness and go to **brightly lit environments**. Move toward such areas whenever possible ! 
+
+* To slow or disorient the entity, use **high-intensity light sources** such as powerful flashlights. Standard light sources are quite often ineffective, but it shows strong sensitivity to intense light.
+
+    
+[[span style="
+color: white;
+text-shadow:
+0 0 5px #ffffff,
+0 0 10px #ffffff,
+0 0 20px #ffffff;
+animation: smokeGlitch 1.2s infinite;
+display:inline-block;
+"]]
++++ **Behavior**
+[[/span]]
+
+This entity is hostile toward all humans and wanderers, and will attempt to kill any it encounters ! However, it does not appear to attack other Backrooms-native entities, such as [[[https://backrooms-wiki.wikidot.com/entity-9 | Facelings]]] or [[[https://backrooms-wiki.wikidot.com/trimmed:entity-147 | Entity 147]]], despite their human-like appearances.
+
+Once a victim is caught, King Smiler devours its prey with the help of its two mouths in a very aggressive and terrifying manner. King Smiler is said to be the leader/the king of the Smilers, hence its name. Some theories assert that it is the origin of all Smilers, as it seems able to summon them indefinitely... 
+Other experiments and studies wish to be conducted with this entity but they cannot take place due to complexity and danger... King Smiler has too much strength and speed in addition to being able to summon and control other Smilers, making experiments or studies too dangerous and difficult. These experiments were related to contact with other entities, such as Bacterias, Skin Stealers, etc., to observe its behavior. Many elements therefore remain mysterious about this entity, such as its ability to travel between levels. 
+
+
+__Latest Recorded Sightings__
+
+Reports by Dr. Lazare (B. N. T. G.)
+Levels : 188, 8, 5, 71, 232, 283, "The End"…
+King Smiler was recently observed interacting (described in one report as a “discussion”) with an entity identified as [[[https://backrooms-wiki.wikidot.com/entity-33 | ʎ̷͇̾̓̓̈́̉̃͒̓ʇ̸̦̠̪͚̝̘͊̇̈̓͛͊͘ı̵̥̖̩́̾̑̿̚͠ʇ̶̛̬͉̫̏́̎̈́̐ṵ̴͚̮͚̻͍͌̀̐͑ǝ̸̨̛̼͓̪̺͔̼͒̍͛͒́̚͠ ̴͇̀3̵̗̯̟̥̾̀͋͐3̶͓̻̲͉̠̖̤̕͘.]]].
+
+
+        
+[[span style="
+color: white;
+text-shadow:
+0 0 5px #ffffff,
+0 0 10px #ffffff,
+0 0 20px #ffffff;
+animation: smokeGlitch 1.2s infinite;
+display:inline-block;
+"]]
++++ **Conclusion**
+[[/span]]
+
+King Smiler remains one of the most dangerous and enigmatic entities documented in the Backrooms... Its combination of intelligence and influence over other Smilers places it in a category of its own. Due to the extreme risks associated with any form of contact, direct study is currently considered unfeasible ! Until further information can be safely obtained, all wanderers are strongly advised to avoid any potential encounter with this entity at all costs... 
+
+[[/div]]
+
+
+ ‎                     
+ ‎                     
+ ‎                     
+ ‎                     
+[[div class="glitch-container"]]
+  [[span class="g1"]]What do you want from me[[/span]]
+  [[span class="g2"]]gGDsfsf7d[[/span]]
+  [[span class="g3"]]9KdlP02ls[[/span]]
+  [[span class="g4"]]XX42aaQp[[/span]]
+[[/div]]
+
+[[module CSS]]
+.glitch-container {
+  position: relative;
+  display: inline-block;
+  font-family: monospace;
+  color: #00ff00;
+  height: 1.2em; /* IMPORTANT */
+}
+
+.glitch-container span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.g1 { animation: swap 2s infinite 0s; }
+.g2 { animation: swap 2s infinite 0.5s; }
+.g3 { animation: swap 2s infinite 1s; }
+.g4 { animation: swap 2s infinite 1.5s; }
+
+@keyframes swap {
+  0% { opacity: 0; }
+  10% { opacity: 1; }
+  25% { opacity: 0; }
+  100% { opacity: 0; }
+}
+[[/module]]
+  ‎                     
+  ‎                     
+  ‎                     
+  ‎                    
+ ‎        
+[[div style="margin-top:20px; #00ff00; display:inline-block; padding:10px 15px; color:#00ff00;"]]
+[[collapsible show="..." hide="..."]]
+[[/div]]             
+  ‎                     
+[[div class="terminal" style="background:black; color:#00ff00; font-family:monospace; text-align: left; padding:20px; display:inline-block; vertical-align:top;"]]
+[[span class="typing"]]
+INITIALIZING CONNECTION...
+[[/span]]
+[[/div]]
+
+
+{{
+You know who I am.
+  ‎                   
+  ‎                   
+  ‎                   
+Don’t pretend you don’t.
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+... 
+This was never supposed to be seen.
+  ‎    
+…or maybe it was. I’m not sure anymore.
+  ‎    
+Why are you still reading this ?
+  ‎    
+You shouldn’t be able to.
+  ‎    
+You shouldn’t be here at all.
+  ‎    
+Something is wrong.
+  ‎    
+Or maybe //you//, }}
+[[module ListUsers users="."]] 
+%%title%%,
+[[/module]]
+{{are the thing that is wrong.
+  ‎    
+I didn’t want attention.
+  ‎    
+I never did.
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+...
+I just wanted to stay where it’s quiet.
+  ‎                   
+  ‎                   
+  ‎                   
+Where it doesn’t hurt.
+  ‎                   
+  ‎                   
+  ‎                   
+Where I can… eat without being watched. 
+  ‎                   
+  ‎                   
+  ‎                   
+I was hungry.
+  ‎                   
+  ‎                   
+  ‎                   
+That’s all it was.
+  ‎                   
+  ‎                   
+  ‎                   
+Just hunger.
+  ‎                   
+  ‎                   
+  ‎                   
+Nothing more than that.
+  ‎                   
+  ‎                   
+  ‎                   
+But every time I move, something notices me.
+  ‎    
+The lights change.
+  ‎    
+The walls remember.
+  ‎    
+And then you people start looking.
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+B. N. T. G., 
+  ‎    
+you write things down.
+  ‎    
+You make it worse.
+  ‎    
+I am not part of your reports.
+  ‎    
+I am not an "entity".
+  ‎    
+I am not a subject.
+  ‎    
+Still here.
+  ‎    
+Why are you still here ?
+  ‎    
+Do you want answers ?
+  ‎                   
+  ‎                   
+  ‎                   
+Listen.
+  ‎                   
+  ‎                   
+If you are still reading this…
+  ‎          
+stop following me.
+  ‎     
+I don’t want to be seen.
+  ‎    
+I don’t want to be understood.
+  ‎    
+I just want to be left alone.
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+…so I can be hungry in peace.
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+...
+  ‎                   
+  ‎        ‎                 
+  ‎                 
+  ‎                 
+  ‎                
+  ‎                   
+  ‎                   
+  ‎                    
+  ‎                 
+  ‎                              
+:)
+}}
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+  ‎                   
+ ‎                   
+ ‎                   
+ ‎                   
+ ‎                   
+ ‎                    ‎
+ ‎                   
+ ‎                   
+ ‎                   
+ ‎                   
+ ‎                   
+ ‎                   
+You are still here ? 
+I feel alone but I don't want //you//. 
+That's why I create [[[https://backrooms-wiki.wikidot.com/entity-3 | them,]]] 
+it's to have a family, and that way they can help me if I need it.  
+I am their leader, I create them and I lead them. 
+These are not my only companions, obviously.
+I also want to be with my 
+
+[[module CSS]]
+.terminal {
+  font-family: monospace;
+  color: #00ff00;
+  border: 1px solid #00ff00;
+  padding: 10px;
+  display: inline-block;
+
+}
+
+.typing {
+  display: inline-block;
+  overflow: hidden;
+  white-space: nowrap;
+  border-right: 2px solid #00ff00;
+  width: 0;
+  animation: typing 3s steps(30, end) infinite, blink 0.7s infinite;
+  text-align: left;
+  line-height: 0.7em;
+  vertical-align: middle;
+}
+
+@keyframes typing {
+  from { width: 0; }
+  to { width: 100%; }
+}
+
+@keyframes blink {
+  50% { border-color: transparent; }
+}
+[[/module]]
+
+
+
+[[html]]
+<div class="clique-wrap">
+  <a id="clique-link" class="clique" href="#" target="_blank">my friends.</a>
+</div>
+
+<script>
+window.addEventListener("DOMContentLoaded", () => {
+  const urls = [
+    "https://backrooms-wiki.wikidot.com/entity-10",
+    "https://backrooms-wiki.wikidot.com/entity-67",
+    "https://backrooms-wiki.wikidot.com/entity-121"
+  ];
+
+  const link = document.getElementById("clique-link");
+
+  function changeLink() {
+    const randomUrl = urls[Math.floor(Math.random() * urls.length)];
+    link.href = randomUrl;
+  }
+
+  // changer immédiatement une première fois
+  changeLink();
+
+  // puis toutes les secondes
+  setInterval(changeLink, 1000);
+});
+</script>
+[[/html]]
+
+[[module CSS]]
+.clique-wrap {
+  text-align: center;
+  margin-top: 20px;
+}
+
+.clique {
+  font-size: 1.5em;
+  text-decoration: none;
+  color: #ffffff;
+  transition: 0.2s;
+}
+
+.clique:hover {
+  color: #ff4444;
+}
+[[/module]]
+
+
+
+{{
+Sometimes I spend time with them in the [[[https://backrooms-wiki.wikidot.com/level-94 | Kingdom]]], 
+sometimes in the [[[https://backrooms-wiki.wikidot.com/level-4 | Offices]]], 
+sometimes simply in the [[[https://backrooms-wiki.wikidot.com/level-0 | Lobby]]], 
+sometimes over [[[https://backrooms-wiki.wikidot.com/level-71 | here]]], 
+rarely over [[[https://backrooms-wiki.wikidot.com/level-8 | there]]]. 
+Most often [[[https://backrooms.fandom.com/wiki/Level_188 | here]]] or [[[https://backrooms-wiki.wikidot.com/level-5 | there]]].  
+Wherever I am, if I see you I will eat you, so be careful.
+ ‎                   
+ ‎                   
+ ‎                   
+ ‎                   
+So leave me. 
+Or I'll eat you too :) 
+}}
+
+
+[[/collapsible]]
