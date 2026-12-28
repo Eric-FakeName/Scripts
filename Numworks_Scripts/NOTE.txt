@@ -3,7 +3,7 @@ tous les autres jeux ne m'appartiennent pas et ont été pris sur le site Numwor
 pour les installer il suffit de brancher sa calculatrice à l'ordinateur en allant sur le site 
 puis de téléverser les script en Python. 
 
-Ensuite, dans le dossier .nwa, vous trouverez des applications supplémentaires, 
+Ensuite, dans le dossier "nwa", vous trouverez des applications supplémentaires, 
 qui ne sont encore une fois pas de moi mais qui ont été prises ici : 
 https://web.archive.org/web/20261202043353/https://numstore.fr/
 
